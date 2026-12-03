@@ -1,53 +1,35 @@
-#ifndef TRAINI_H
-#define TRAINI_H
+#ifndef TRAINII_H
+#define TRAINII_H
 
-
-#include <iostream>
-#include <stdio.h>
-#include <fstream>
-#include <vector>
-#include <string.h>
-#include <cmath>
-#include <time.h>
-#include <stddef.h>
 #include <cassert>
+#include <cmath>
+#include <iostream>
+#include <random>
+#include <string>
+#include <vector>
 
-inline double lr = 0.01; // learning rate opt
-inline int iter = 60;
+inline constexpr double lr = 0.05;
+inline constexpr int epochs = 200;
 
-using std::vector<double> v;
+using Vec = std::vector<double>;
+using Matrix = std::vector<Vec>;
 
-
-inline double actfu(double n) {
-	return (1 / ( 1 + exp(-n)));
-}    // sigmoid ac
-
-inline float rannum(float Min, float Max) {
-	return ((float(rand()) / float(RAND_MAX)) * (Max - Min)) + Min;
+inline double sigmoid(double z) {
+    return 1.0 / (1.0 + std::exp(-z));
 }
 
-//print func line print
-template <typename T>
-void couvctr( std::vector<T> &v,const std::string& name) {
-	if(v.empty()) { std::cout<<"EMPTY VECTOR"<<std::endl;}
-	std::cout<< name<<" { ";
-		for(const auto &i : v){
-			std::cout<<i<<' ';}
-	std:: cout << "}"<<std :: endl;
-}
-
-
-template <typename T>
-void gnmvl(std::vector<T>& vec) {
-    couvctr(vec, "vec");
+inline double random_uniform(double min_val, double max_val, std::mt19937& rng) {
+    std::uniform_real_distribution<double> dist(min_val, max_val);
+    return dist(rng);
 }
 
 template <typename T>
-void couvctrow( std::vector<T> &v, const std::string name) {
-	assert(!v.empty() && "Vector size size must be greater than zero.");
-	std::cout<< name<<" { ";
-		for(const auto &i : v){
-			std::cout<<i<<' '<<std::endl;}
-	std:: cout << "}"<<std :: endl;
+void print_vec(const std::vector<T>& v, const std::string& name) {
+    std::cout << name << " { ";
+    for (const auto& item : v) {
+        std::cout << item << ' ';
+    }
+    std::cout << "}\n";
 }
+
 #endif
