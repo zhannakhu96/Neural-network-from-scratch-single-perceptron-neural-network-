@@ -1,85 +1,129 @@
 #include "trainii.h"
-#include <cassert>
+
 #include <fstream>
-#include <iostream>
-#include <vector>
+#include <sstream>
 
 int main() {
-    srand(static_cast<unsigned>(time(nullptr)));
+    std::random_device rd;
+    std::mt19937 rng(rd());
 
-    // Load data
-    std::vector<int> datafile;
     std::ifstream file("./a.txt");
-    int n;
-    while (file >> n) {
-        datafile.push_back(n);
+    if (!file) {
+        std::cerr << "Error: could not open ./a.txt\n";
+        return 1;
     }
-    file.close();
-    couvctr(datafile, "datafile");
 
-    // Input size
-    int sz;
-    std::cout << "Enter size of array: ";
-    std::cin >> sz;
-    assert(sz > 0 && "Vector size must be greater than zero.");
+    Matrix X;
+    std::vector<double> y;
 
-    // Choose input source
-    int choi;
-    std::cout << "(Read from terminal or file)? (0: terminal, 1: file): ";
-    std::cin >> choi;
-    assert((choi == 0 || choi == 1) && "Choice must be 0 or 1");
+    std::string line;
+    size_t line_num = 0;
+    size_t expected_features = 0;
 
-    std::vector<double> input(sz);
-    if (choi == 0) {
-        std::cout << "Enter array { ";
-        for (int i = 0; i < sz; ++i) {
-            std::cin >> input[i];
-            assert((input[i] == 0 || input[i] == 1) && "Input data must be 0 or 1");
+    while (std::getline(file, line)) {
+        ++line_num;
+        std::istringstream iss(line);
+        std::vector<double> row;
+        double val;
+        while (iss >> val) {
+            row.push_back(val);
         }
-        std::cout << "}";
-    } else {
-        for (int i = 0; i < sz; ++i) {
-            input[i] = datafile[i];
+
+        if (row.empty()) {
+            continue;  // Skip blank lines
         }
-        datafile.erase(datafile.begin(), datafile.begin() + sz);
+        if (row.size() < 2) {
+            std::cerr << "Warning: skipping line " << line_num
+                      << " (needs at least 1 feature and 1 target)\n";
+            continue;
+        }
+
+        double target = row.back();
+        row.pop_back();  // Remaining values are the feature columns
+
+        if (expected_features == 0) {
+            expected_features = row.size();
+        } else if (row.size() != expected_features) {
+            std::cerr << "Warning: skipping line " << line_num
+                      << " (expected " << expected_features << " features, got "
+                      << row.size() << ")\n";
+            continue;
+        }
+
+        X.push_back(std::move(row));
+        y.push_back(target);
     }
 
-    // Initialize weights
-    std::vector<double> wei(sz);
-    for (int t = 0; t < sz; ++t) {
-        wei[t] = rannum(-2.0, 2.0);
+    if (X.empty()) {
+        std::cerr << "Error: no valid training rows found in ./a.txt\n";
+        return 1;
     }
 
-    // Training
-    std::ofstream out("hello.csv");
-    out << "Weigh,actual_loss,lossfunction\n";
+    std::cout << "Loaded " << X.size() << " samples with "
+              << expected_features << " feature(s) each.\n";
 
-    for (int epoch = 0; epoch < iter; ++epoch) {
-        for (size_t i = 0; i < datafile.size(); ++i) {
-            double target = datafile[i];
+    // Initialize weights and bias
+    Vec weights(expected_features);
+    for (size_t j = 0; j < expected_features; ++j) {
+        weights[j] = random_uniform(-1.0, 1.0, rng);
+    }
+    double bias = random_uniform(-1.0, 1.0, rng);
 
-            // Forward pass
-            double z = 0.0;
-            for (int j = 0; j < sz; ++j) {
-                z += input[j] * wei[j];
+    std::ofstream out("training_log.csv");
+    out << "epoch,mse,bias";
+    for (size_t j = 0; j < expected_features; ++j) {
+        out << ",w" << j;
+    }
+    out << "\n";
+
+    // Training loop over (X[i], y[i]) pairs
+    for (int ep = 0; ep < epochs; ++ep) {
+        double total_loss = 0.0;
+
+        for (size_t i = 0; i < X.size(); ++i) {
+            double z = bias;
+            for (size_t j = 0; j < expected_features; ++j) {
+                z += X[i][j] * weights[j];
             }
-            double pred = actfu(z);
-            double error = target - pred;
-            double loss = error * error;
 
-            // Backward pass (gradient)
-            double delta = error * pred * (1 - pred);  // dL/dz
-            for (int j = 0; j < sz; ++j) {
-                double gradient = delta * input[j];
-                wei[j] += lr * gradient;  // Update weight
-                out << wei[j] << "," << loss << "," << gradient << "\n";
+            double pred = sigmoid(z);
+            double error = y[i] - pred;
+            total_loss += error * error;
+
+            // Derivative of 0.5 * (y - pred)^2 wrt z is -(y - pred) * pred * (1 - pred),
+            // so ascending along +delta minimizes squared error:
+            double delta = error * pred * (1.0 - pred);
+
+            for (size_t j = 0; j < expected_features; ++j) {
+                weights[j] += lr * delta * X[i][j];
             }
+            bias += lr * delta;
         }
-        out << "\n";  // Epoch separator
-    }
-    out.close();
 
-    std::cout << "Training complete.\n";
-    couvctr(wei, "Final Weights");
+        double mse = total_loss / static_cast<double>(X.size());
+        out << ep << "," << mse << "," << bias;
+        for (double w : weights) {
+            out << "," << w;
+        }
+        out << "\n";
+    }
+
+    print_vec(weights, "Final Weights");
+    std::cout << "Final Bias: " << bias << "\n";
+
+    // Evaluate predictions on loaded rows
+    std::cout << "\nPredictions (threshold >= 0.5):\n";
+    for (size_t i = 0; i < X.size(); ++i) {
+        double z = bias;
+        for (size_t j = 0; j < expected_features; ++j) {
+            z += X[i][j] * weights[j];
+        }
+        double prob = sigmoid(z);
+        int predicted_class = (prob >= 0.5) ? 1 : 0;
+        std::cout << "Sample " << i << " -> prob=" << prob
+                  << ", pred=" << predicted_class
+                  << ", target=" << static_cast<int>(y[i]) << "\n";
+    }
+
     return 0;
 }
